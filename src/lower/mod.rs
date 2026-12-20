@@ -858,6 +858,7 @@ pub fn lower(
     graph.lint_recursion(diags);
     reserved(&mut module, &graph);
     addplugindir(&mut module, options);
+    addincludedir(&mut module, options);
 
     // 4. `live ∩ clobbered`, at last.
     for (index, (_, body)) in module.bodies_mut().into_iter().enumerate() {
@@ -1018,16 +1019,6 @@ pub fn reserved(module: &mut ir::Module, graph: &callgraph::CallGraph) {
 /// cannot call Foo::Bar` at compile time if this pass copied `reserved`'s
 /// reachability walk.
 ///
-/// **Relative to the source, like every other path the output names.**
-/// [`crate::assemble`] runs `makensis` in `base`, so that is what a relative
-/// directory resolves against. A declaration read from disk arrives absolute
-/// (see [`crate::declarations::PluginMethod::dir`]), because the folder it was
-/// written against may be a workspace root two levels up; this turns it back
-/// into a path from `base`, so the output is the same wherever the build ran
-/// from and holds no machine's home directory. One written relative already is
-/// relative to the source and goes out as written, and so does everything when
-/// there is no base (an in-memory compile, which has no folder at all).
-///
 /// **Not an anchored `raw`, and that is the rule rather than the exception.**
 /// A user writing this line at the top of their source would land it above
 /// `Unicode`, bind it to `makensis`'s default target rather than the Unicode
@@ -1039,24 +1030,62 @@ pub fn addplugindir(module: &mut ir::Module, options: &crate::Options) {
     for (_, body) in module.bodies() {
         called.extend(body.plugins.iter().map(String::as_str));
     }
-
-    // Sorted and deduplicated: two plugins vendored into one directory are one
-    // line, and the output is read in diffs.
-    let mut dirs: BTreeSet<String> = BTreeSet::new();
-    for plugin in called {
-        for dir in options.declarations.plugin_dirs(plugin) {
-            let path = match &options.base {
-                Some(base) => from(base, std::path::Path::new(dir)),
-                None => std::path::PathBuf::from(dir),
-            };
-            dirs.insert(path.display().to_string());
-        }
-    }
-
-    module.plugin_dirs = dirs
+    let dirs = called
         .into_iter()
-        .map(|dir| ir::Instruction::new("!addplugindir", vec![ir::Arg::str(dir)]))
+        .flat_map(|plugin| options.declarations.plugin_dirs(plugin));
+    module.plugin_dirs = search_path("!addplugindir", dirs, options);
+}
+
+/// `!addincludedir` for every directory an included header was declared in —
+/// what lets two programs at different depths share one vendored `.nsh`, which
+/// `makensis` would otherwise look for only beside each program and in
+/// `NSISDIR/Include`.
+///
+/// **Included, not merely declared**: the headers are [`ir::Module::includes`],
+/// every `!include` the program gets — an `import` or one an adapter pulled in.
+/// A declared header nobody includes costs no line, for the reason a plugin
+/// nobody calls does.
+///
+/// **Bound to no target**, unlike `!addplugindir`: the include path is one list
+/// whatever `Unicode` says. So its only constraint is preceding the
+/// `!include`s, and it sits directly above them rather than under `Unicode`.
+pub fn addincludedir(module: &mut ir::Module, options: &crate::Options) {
+    let dirs = module
+        .includes
+        .iter()
+        .filter_map(|file| file.strip_suffix(".nsh"))
+        .flat_map(|header| options.declarations.header_dirs(header));
+    module.include_dirs = search_path("!addincludedir", dirs, options);
+}
+
+/// One `directive` line per directory, sorted and deduplicated: two plugins or
+/// headers vendored into one directory are one line, and the output is read in
+/// diffs.
+///
+/// **Relative to the source, like every other path the output names.**
+/// [`crate::assemble`] runs `makensis` in `base`, so that is what a relative
+/// directory resolves against. A declaration read from disk arrives absolute
+/// (see [`crate::declarations::PluginMethod::dir`]), because the folder it was
+/// written against may be a workspace root two levels up; this turns it back
+/// into a path from `base`, so the output is the same wherever the build ran
+/// from and holds no machine's home directory. One written relative already is
+/// relative to the source and goes out as written, and so does everything when
+/// there is no base (an in-memory compile, which has no folder at all).
+fn search_path<'d>(
+    directive: &str,
+    dirs: impl Iterator<Item = &'d str>,
+    options: &crate::Options,
+) -> Vec<ir::Instruction> {
+    let dirs: BTreeSet<String> = dirs
+        .map(|dir| match &options.base {
+            Some(base) => from(base, std::path::Path::new(dir)),
+            None => std::path::PathBuf::from(dir),
+        })
+        .map(|path| path.display().to_string())
         .collect();
+    dirs.into_iter()
+        .map(|dir| ir::Instruction::new(directive, vec![ir::Arg::str(dir)]))
+        .collect()
 }
 
 /// `target` as a path from `base`, lexically. A relative `target` is already

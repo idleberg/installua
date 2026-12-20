@@ -91,7 +91,9 @@ pub fn emit_mapped(module: &ir::Module) -> (String, LineMap) {
     // 2. `!define`s, in source order.
     out.section("!define", module.defines.iter().map(define_line));
 
-    // 3. `!include`s.
+    // 3. `!addincludedir`, then the `!include`s. The search path binds to no
+    //    target, so the one place it has to be is above what searches it.
+    out.section("!addincludedir", module.include_dirs.iter().map(line));
     out.section(
         "!include",
         module

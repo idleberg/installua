@@ -15,7 +15,7 @@
 //!      rather than being silently overridden
 //!   2. `!define`s, in source order — the preprocessor is textual and strictly
 //!      sequential, unlike everything below it
-//!   3. `!include`s
+//!   3. `!addincludedir`, then the `!include`s it is the search path for
 //!   4. attributes, in overlay order
 //!   5. header init lines (`${Using:StrFunc}`) — after the attributes, because
 //!      each writes a `Function`, and `SetCompressor` after one is `makensis`'s
@@ -71,6 +71,9 @@ pub struct Module {
     /// See [`crate::lower::addplugindir`].
     pub plugin_dirs: Vec<Instruction>,
     pub defines: Vec<Define>,
+    /// `!addincludedir` lines, one per directory an included header was
+    /// declared in. See [`crate::lower::addincludedir`].
+    pub include_dirs: Vec<Instruction>,
     pub includes: Vec<String>,
     pub attributes: Vec<Instruction>,
     pub inits: Vec<Instruction>,

@@ -126,6 +126,10 @@ pub struct Macro {
     pub params: Vec<Param>,
     /// One per trailing output register, in the order the macro writes them.
     pub outputs: Vec<Ty>,
+    /// Where the `.nsh` lives, when it is not in `NSISDIR/Include` or beside
+    /// the source. Read and resolved exactly as [`PluginMethod::dir`] is, and
+    /// emitted by [`crate::lower::addincludedir`].
+    pub dir: Option<String>,
 }
 
 /// One declared plugin method.
@@ -223,8 +227,9 @@ pub struct PluginMethod {
     /// means "beside the source". [`crate::lower::addplugindir`] emits either
     /// relative to the source.
     ///
-    /// **The one field that is about a file rather than a signature**, and it
-    /// has to be: a plugin outside `NSISDIR` is unreachable otherwise, and both
+    /// **A field about a file rather than a signature** — the one this shares
+    /// with [`Macro::dir`] — and it has to be: a plugin outside `NSISDIR` is
+    /// unreachable otherwise, and both
     /// halves of what the compiler emits fail on it — `Plugin not found` at the
     /// call site, `no files found` at the `ReserveFile /plugin`. It sits on the
     /// declaration rather than in `installua.toml` so that adding a vendored
@@ -589,6 +594,7 @@ impl Declarations {
                 nsis,
                 params,
                 outputs,
+                dir,
             });
         }
     }
@@ -667,6 +673,20 @@ impl Declarations {
             .plugins
             .iter()
             .filter(|entry| entry.plugin == plugin)
+            .filter_map(|entry| entry.dir.as_deref())
+            .collect();
+        dirs.sort_unstable();
+        dirs.dedup();
+        dirs
+    }
+
+    /// Every directory declared for `header`: [`plugin_dirs`](Self::plugin_dirs)
+    /// for the include path, per block for the same reason.
+    pub fn header_dirs(&self, header: &str) -> Vec<&str> {
+        let mut dirs: Vec<&str> = self
+            .macros
+            .iter()
+            .filter(|entry| entry.header == header)
             .filter_map(|entry| entry.dir.as_deref())
             .collect();
         dirs.sort_unstable();
@@ -954,16 +974,11 @@ mod parse {
                         format!("`nounload` wants `true` or `false`, not `{other}`"),
                     ),
                 },
-                // `dir` is a plugin's alone. A header is `!include`d and NSIS
-                // searches for one along `!addincludedir`, which is a different
-                // directive with a different position — accepting the key here
-                // would promise a lookup nothing performs.
-                "dir" if !block.plugin => complain(
-                    line,
-                    "`dir` is a plugin field: a header is found along the include path, not \
-                     the plugin path"
-                        .to_string(),
-                ),
+                // Both kinds take `dir`, and the field is shared where the line
+                // it becomes is not. A header is `!include`d and NSIS searches
+                // for one along `!addincludedir`, a different directive in a
+                // different position from `!addplugindir` — see
+                // `lower::addincludedir`.
                 "dir" => match string(value) {
                     Some(text) => block.dir = Some(text),
                     None => complain(line, "`dir` wants a quoted string".to_string()),
@@ -972,8 +987,8 @@ mod parse {
                     line,
                     format!(
                         "`{other}` is not a declaration field; the fields are `name`, `method`, \
-                         `nsis`, `params`, `outputs` and — on a `[[plugin]]` — `flags`, \
-                         `trailing`, `tagged`, `more`, `terminator`, `nounload` and `dir`"
+                         `nsis`, `params`, `outputs`, `dir` and — on a `[[plugin]]` — `flags`, \
+                         `trailing`, `tagged`, `more`, `terminator` and `nounload`"
                     ),
                 ),
             }

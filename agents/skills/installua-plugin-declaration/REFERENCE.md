@@ -23,7 +23,7 @@ extension is `.toml`. One `[[plugin]]` block per method.
 | `more` | plugin | the values that follow when tagged |
 | `terminator` | plugin | a `/TOKEN` emitted after the arguments on every call |
 | `nounload` | plugin | `true` writes `/NOUNLOAD` first on every call |
-| `dir` | plugin | project-relative directory of a vendored DLL |
+| `dir` | both | project-relative directory of a vendored DLL or `.nsh` |
 
 Types: `string`, `path`, `int`, `uint`, `int64`, `intptr`, `bool`, `handle`,
 `any`, and `callback` (headers only). `path` normalises `/` to `\` on the way in
@@ -125,8 +125,12 @@ parameter list documents the wrong thing.
 whose register map the compiler already knows (`Locate`, `TextCompare`,
 `LineFind`, …). There is no way to declare a third-party callback macro.
 
-## Vendored DLLs
+## Vendored DLLs and headers
 
 `dir = "vendor/plugins"` — project-relative, per block. Installua emits
 `!addplugindir` and reserves the file. A declaration is never a bundled DLL:
 installing it is still the project's job.
+
+On a `[[header]]`, `dir = "vendor/include"` emits `!addincludedir` above the
+`!include`s, for a `.nsh` that is neither beside the program nor in
+`NSISDIR/Include`. Only a header the program imports emits one.

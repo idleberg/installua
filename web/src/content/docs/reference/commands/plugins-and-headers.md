@@ -85,7 +85,9 @@ end)
 ## import
 
 Brings a declared NSIS header's macros into scope. The `!include` and any
-`${Using:…}` init lines are emitted for you, once, in the right place.
+`${Using:…}` init lines are emitted for you, once, in the right place. A header
+in `NSISDIR/Include` or beside the source needs nothing more; a vendored one
+adds a `dir` to its declaration.
 
 **Usage** `local h = import(header)` · `h.macro(…)`
 
@@ -328,9 +330,10 @@ method = "applyTheme"                 # `!include "Brand.nsh"` that follows
 nsis = "BrandApplyTheme"              # the macro name, without `${}`
 params = ["string"]
 outputs = ["string"]                  # trailing registers, in the order written
+dir = "vendor/include"                # only if not beside the source or in NSISDIR
 ```
 
-The header here is one of your own, beside the script, because everything NSIS
+The header here is one of your own, because everything NSIS
 ships that a fixed argument list can describe [ships
 declared](#import) — the headers left over are macro frameworks whose value is
 control flow, and those are not signatures at all.
@@ -521,17 +524,25 @@ can't change it. `/NOUNLOAD` goes first on the line, before any flag, because
 that is the only place NSIS reads it; anywhere else it is pushed as an ordinary
 argument.
 
-**`dir` is for a DLL that does not live in `NSISDIR/Plugins`** — a plugin
-vendored into your own repository. It is relative to the folder holding the
-`.installua/` the declaration sits in, so a workspace's shared declaration
-names a path from the workspace root. The compiler emits one `!addplugindir`
-for it, as a path from your source, in the one position the directive is
-correct in: under the `Unicode` line and above every call site. You never write
-that line yourself, and there is no anchor that would let you — an untagged
-`!addplugindir` binds to whichever target is current when it is processed, so
-one written at the top of a source would bind to `makensis`'s default target,
-which need not be the Unicode one. Only a plugin the program actually calls
-emits a line.
+**`dir` is for a file that does not live where NSIS looks** — a plugin DLL
+outside `NSISDIR/Plugins`, or a header outside `NSISDIR/Include` and not beside
+your source, vendored into your own repository. It is relative to the folder
+holding the `.installua/` the declaration sits in, so a workspace's shared
+declaration names a path from the workspace root, and installers at different
+depths can share one vendored file. The compiler emits it as a path from your
+source, once per directory, sorted.
+
+On a `[[plugin]]` it is an `!addplugindir`, in the one position the directive
+is correct in: under the `Unicode` line and above every call site. You never
+write that line yourself, and there is no anchor that would let you — an
+untagged `!addplugindir` binds to whichever target is current when it is
+processed, so one written at the top of a source would bind to `makensis`'s
+default target, which need not be the Unicode one. Only a plugin the program
+actually calls emits a line.
+
+On a `[[header]]` it is an `!addincludedir`, directly above the `!include`s. The
+include path binds to no target, so above what searches it is the only place it
+has to be. Only a header the program includes emits a line.
 
 Redeclaring one of the builtins is allowed and replaces it, so a count that
 ships wrong here is not a wall. Declaring the same method twice from two files

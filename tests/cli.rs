@@ -446,6 +446,58 @@ installer { page.instFiles {}, section(\"Core\", function() acme.install(\"$INST
         assert!(passed, "{output}");
     }
 
+    /// The same for a header's `dir`, which is `!addincludedir` instead.
+    #[test]
+    fn a_workspace_header_dir_is_the_same_from_anywhere() {
+        let root = std::env::temp_dir().join("installua-monorepo-header-dir");
+        let _ = std::fs::remove_dir_all(&root);
+        let project = root.join("installers/pro");
+        let declarations = root.join(".installua/declarations");
+        let include = root.join("include");
+        for dir in [&project, &declarations, &include] {
+            std::fs::create_dir_all(dir).expect("create the checkout");
+        }
+        std::fs::write(root.join("installua.toml"), "").expect("write the workspace");
+        std::fs::write(
+            declarations.join("vendored.toml"),
+            "[[header]]\nname = \"Vendored\"\nmethod = \"check\"\n\
+             nsis = \"Vendored_Check\"\nparams = [\"string\"]\noutputs = [\"string\"]\n\
+             dir = \"include\"\n",
+        )
+        .expect("write the declaration");
+        std::fs::write(include.join("Vendored.nsh"), "!define VENDORED_INCLUDED\n")
+            .expect("write the header");
+        std::fs::write(
+            project.join("install.lua"),
+            "attributes { name = \"A\", outFile = \"a.exe\" }\n\
+             local vendored = import \"Vendored\"\n\
+             installer { page.instFiles {}, section(\"Core\", function() detailPrint(\"x\") end) }\n",
+        )
+        .expect("write the program");
+
+        let line = |dir: &Path, file: &str| {
+            let (passed, output) = run_in(dir, &["emit", "--stdout", file]);
+            assert!(passed, "{output}");
+            output
+                .lines()
+                .find(|line| line.starts_with("!addincludedir"))
+                .unwrap_or_else(|| panic!("no `!addincludedir`:\n{output}"))
+                .to_string()
+        };
+        let expected = "!addincludedir \"../../include\"";
+        assert_eq!(line(&root, "installers/pro/install.lua"), expected);
+        assert_eq!(line(&project, "install.lua"), expected);
+
+        // Tier 3: `makensis` finds the header along that line, and nowhere
+        // else could — it is neither beside the program nor in `NSISDIR`.
+        if Command::new("makensis").arg("-VERSION").output().is_err() {
+            eprintln!("skipping tier 3: `makensis` is not installed");
+            return;
+        }
+        let (passed, output) = run_in(&root, &["build", "installers/pro/install.lua"]);
+        assert!(passed, "{output}");
+    }
+
     /// `installua <args>`, run from `dir` and named no file.
     pub(super) fn run_in(dir: &Path, args: &[&str]) -> (bool, String) {
         let output = Command::new(PathBuf::from(env!("CARGO_BIN_EXE_installua")))

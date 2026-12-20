@@ -60,12 +60,13 @@ local result = unz.unzipToLog(zip, INSTDIR)
 ## The fields
 
 `name`, `method`, `nsis` are required; `nsis` is never derived from `method`.
-Plugin-only: `flags`, `trailing`, `tagged`, `more`, `terminator`, `nounload`, `dir`.
+Both take `dir`. Plugin-only: `flags`, `trailing`, `tagged`, `more`, `terminator`,
+`nounload`.
 Types: `string` `path` `int` `uint` `int64` `intptr` `bool` `handle` `any`
 (`callback` for headers only). `path` is input-only.
 
 Full field semantics, the `tagged`/`more` pair, flag carrying, `dir` for a
-vendored DLL, and header (`[[header]]`) declarations: [REFERENCE.md](REFERENCE.md).
+vendored DLL or header, and header (`[[header]]`) declarations: [REFERENCE.md](REFERENCE.md).
 
 ## Checklist
 
@@ -73,6 +74,7 @@ vendored DLL, and header (`[[header]]`) declarations: [REFERENCE.md](REFERENCE.m
 - [ ] `outputs` covers only what is pushed on **every** path; the conditional
       tail is `tagged` + `more`
 - [ ] Every flag's `nsis` token copied verbatim, case and all
-- [ ] `dir` set if the DLL is not in `NSISDIR/Plugins`
+- [ ] `dir` set if the DLL is not in `NSISDIR/Plugins`, or the `.nsh` not in
+      `NSISDIR/Include`
 - [ ] `installua check` clean; a call site written and compiled
 - [ ] Methods you skipped are listed in the comment with the reason

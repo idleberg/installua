@@ -1008,3 +1008,156 @@ mod system_call {
         );
     }
 }
+
+/// `!addincludedir`: what makes a header outside `NSISDIR/Include` reachable.
+///
+/// `makensis` runs in the entry program's folder, so without it a vendored
+/// `.nsh` is found only beside that program — and two programs at different
+/// depths cannot share one. A header's `dir` is a plugin's `dir` for the
+/// include path, with one difference: the line binds to no target, so its only
+/// constraint is preceding the `!include`s.
+mod add_include_dir {
+    use std::path::PathBuf;
+
+    use installua::declarations::{Declarations, Problem};
+    use installua::diag::Diagnostics;
+
+    const VENDORED: &str = "[[header]]\n\
+                            name = \"DPAPI\"\n\
+                            method = \"protect\"\n\
+                            nsis = \"DPAPI_Protect\"\n\
+                            params = [\"string\"]\n\
+                            outputs = [\"string\"]\n\
+                            dir = \"vendor/include\"\n";
+
+    fn parsed(toml: &str) -> (Declarations, Vec<Problem>) {
+        let mut declarations = Declarations::builtin();
+        let mut problems = Vec::new();
+        declarations.parse("vendor.toml", toml, &mut problems);
+        (declarations, problems)
+    }
+
+    /// Compiles `source` against `toml`, from `base`.
+    fn build(source: &str, toml: &str, base: Option<&str>) -> String {
+        let (declarations, problems) = parsed(toml);
+        assert!(problems.is_empty(), "{problems:?}");
+        let options = installua::Options {
+            base: base.map(PathBuf::from),
+            declarations,
+            ..installua::Options::default()
+        };
+        let mut diags = Diagnostics::new();
+        let output = installua::build_with(source, &options, &mut diags);
+        assert!(diags.is_empty(), "{}", diags.render("<test>"));
+        output.expect("compiles")
+    }
+
+    /// A program importing `headers`, and calling nothing from them.
+    fn importing(headers: &[&str]) -> String {
+        let imports: String = headers
+            .iter()
+            .enumerate()
+            .map(|(index, header)| format!("local h{index} = import \"{header}\"\n"))
+            .collect();
+        format!(
+            "attributes {{ outFile = \"a.exe\", name = \"a\" }}\n\
+             {imports}\
+             installer {{ section(\"Core\", function() detailPrint(\"x\") end) }}\n"
+        )
+    }
+
+    /// The head of the output, down to the last `!include`.
+    fn head(output: &str) -> Vec<&str> {
+        let lines: Vec<&str> = output.lines().collect();
+        let last = lines
+            .iter()
+            .rposition(|line| line.starts_with("!include"))
+            .unwrap_or_else(|| panic!("no `!include`:\n{output}"));
+        lines[..=last].to_vec()
+    }
+
+    #[test]
+    fn dir_parses_on_a_header() {
+        let (_, problems) = parsed(VENDORED);
+        assert_eq!(problems, []);
+    }
+
+    /// The list a typo gets back puts `dir` with the fields both blocks take.
+    #[test]
+    fn the_field_list_names_dir_as_shared() {
+        let (_, problems) = parsed(&format!("{VENDORED}dri = \"x\"\n"));
+        let messages: Vec<&str> = problems.iter().map(|p| p.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "`dri` is not a declaration field; the fields are `name`, `method`, `nsis`, \
+                 `params`, `outputs`, `dir` and — on a `[[plugin]]` — `flags`, `trailing`, \
+                 `tagged`, `more`, `terminator` and `nounload`"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_imported_header_gets_its_directory_ahead_of_its_include() {
+        let output = build(&importing(&["DPAPI"]), VENDORED, Some("/project"));
+        assert_eq!(
+            head(&output),
+            [
+                "Unicode true",
+                "",
+                "!addincludedir \"vendor/include\"",
+                "",
+                "!include \"DPAPI.nsh\"",
+            ]
+        );
+    }
+
+    /// Declared is not included: the path may not exist where the build runs,
+    /// so a header the program never names costs nothing.
+    #[test]
+    fn a_declared_header_nobody_imports_emits_nothing() {
+        let output = build(&importing(&["FileFunc"]), VENDORED, Some("/project"));
+        assert_eq!(
+            head(&output),
+            ["Unicode true", "", "!include \"FileFunc.nsh\""]
+        );
+    }
+
+    /// Two headers sharing a directory are one line, and one header whose
+    /// blocks name two directories is two — sorted, whatever the order the
+    /// blocks and imports were written in.
+    #[test]
+    fn directories_are_deduplicated_and_sorted() {
+        let toml = format!(
+            "{VENDORED}\n\
+             [[header]]\n\
+             name = \"DPAPI\"\n\
+             method = \"unprotect\"\n\
+             nsis = \"DPAPI_Unprotect\"\n\
+             params = [\"string\"]\n\
+             outputs = [\"string\"]\n\
+             dir = \"a/include\"\n\
+             \n\
+             [[header]]\n\
+             name = \"Crypt\"\n\
+             method = \"hash\"\n\
+             nsis = \"Crypt_Hash\"\n\
+             params = [\"string\"]\n\
+             outputs = [\"string\"]\n\
+             dir = \"vendor/include\"\n"
+        );
+        let output = build(&importing(&["DPAPI", "Crypt"]), &toml, Some("/project"));
+        assert_eq!(
+            head(&output),
+            [
+                "Unicode true",
+                "",
+                "!addincludedir \"a/include\"",
+                "!addincludedir \"vendor/include\"",
+                "",
+                "!include \"Crypt.nsh\"",
+                "!include \"DPAPI.nsh\"",
+            ]
+        );
+    }
+}

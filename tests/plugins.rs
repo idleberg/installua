@@ -315,23 +315,4 @@ mod add_plugin_dir {
             "{output}"
         );
     }
-
-    /// `dir` is a plugin's alone: a header is found along `!addincludedir`,
-    /// which is a different directive in a different position.
-    #[test]
-    fn dir_on_a_header_is_a_problem() {
-        let (_, problems) = options(
-            "[[header]]\n\
-             name = \"TextFunc\"\n\
-             method = \"trim\"\n\
-             nsis = \"TrimNewLines\"\n\
-             dir = \"vendor\"\n",
-            None,
-        );
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(
-            problems[0].message.contains("`dir` is a plugin field"),
-            "{problems:?}"
-        );
-    }
 }
