@@ -91,6 +91,18 @@ installer {
 		writeUninstaller(INSTDIR .. "/bt-uninst.exe")
 	end),
 
+	-- The original's `StrCmp a b ""badtoken_bug1327` checks that makensis's
+	-- tokenizer reads the glued `""` and label as two tokens, so the jump
+	-- skips the message box. A port goes through no tokenizer, so only the
+	-- message box that never shows is ported. `a` is a `local` because
+	-- `"a" == "b"` folds to false at compile time and drops the box.
+	section("Bugs", function()
+		local a = "a"
+		if a == "b" then
+			messageBox { text = "If you see this, compiler behavior changed!" }
+		end
+	end),
+
 	section { "TempTest",
 		installTypes = { "Most", "Full", "More" },
 		body = function()
@@ -155,37 +167,39 @@ installer {
 				-- constants is computed by the compiler, and this section tests
 				-- NSIS's arithmetic at run time. `1 // 0` needs none: division
 				-- by zero is never computed ahead, and neither is `bit32.arshift`.
+				-- The original's `ASSERT` writes its own line numbers, so these
+				-- spell out the lines of makensis 3.13's `bigtest.nsi`.
 				n = bit32.arshift(0xffffffff, 31)
 				if n ~= -1 then
-					messageBox { text = "ASSERT: IntCmpU " .. n .. " -1 (bigtest.nsi:160)", icon = "STOP" }
+					messageBox { text = "ASSERT: IntCmpU " .. n .. " -1 (bigtest.nsi:168)", icon = "STOP" }
 				end
 				raw [[
 					IntOp $n 0xffffffff >>> 31
 				]]
 				if n ~= 1 then
-					messageBox { text = "ASSERT: IntCmpU " .. n .. " 1 (bigtest.nsi:162)", icon = "STOP" }
+					messageBox { text = "ASSERT: IntCmpU " .. n .. " 1 (bigtest.nsi:170)", icon = "STOP" }
 				end
 				raw [[
 					IntOp $n 1 << 31
 				]]
 				if n ~= 0x80000000 then
-					messageBox { text = "ASSERT: IntCmpU " .. n .. " 0x80000000 (bigtest.nsi:164)", icon = "STOP" }
+					messageBox { text = "ASSERT: IntCmpU " .. n .. " 0x80000000 (bigtest.nsi:172)", icon = "STOP" }
 				end
 				raw [[
 					IntOp $n 0x80000000 ^ 0x40000000
 				]]
 				if n ~= 0xC0000000 then
-					messageBox { text = "ASSERT: IntCmpU " .. n .. " 0xC0000000 (bigtest.nsi:166)", icon = "STOP" }
+					messageBox { text = "ASSERT: IntCmpU " .. n .. " 0xC0000000 (bigtest.nsi:174)", icon = "STOP" }
 				end
 				clearErrors()
 				n = 1 // 0
 				-- Division by zero must set the error flag.
 				if not errors() then
-					messageBox { text = "ASSERT: IfErrors  (bigtest.nsi:169)", icon = "STOP" }
+					messageBox { text = "ASSERT: IfErrors  (bigtest.nsi:177)", icon = "STOP" }
 				end
 				-- Unspecified result, hopefully it's zero.
 				if n ~= 0 then
-					messageBox { text = "ASSERT: IntCmpU " .. n .. " 0 (bigtest.nsi:170)", icon = "STOP" }
+					messageBox { text = "ASSERT: IntCmpU " .. n .. " 0 (bigtest.nsi:178)", icon = "STOP" }
 				end
 			end),
 
