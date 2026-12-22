@@ -57,7 +57,7 @@ Write an installer as an ordinary Lua program, and Installua compiles it to a
 
 ## Prerequisites
 
-**NSIS 3.x** is installed and on your `PATH` – Installua targets version 3.12.
+**NSIS 3.x** is installed and on your `PATH` – Installua targets version 3.13.
 
 ## Install
 
@@ -65,6 +65,13 @@ Write an installer as an ordinary Lua program, and Installua compiles it to a
 
 ```sh
 cargo install installua
+```
+
+### Scoop
+
+```pwsh
+scoop bucket add idleberg https://github.com/idleberg/bucket
+scoop install idleberg/installua
 ```
 
 ### Homebrew
